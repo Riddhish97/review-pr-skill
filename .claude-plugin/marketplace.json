@@ -1,0 +1,12 @@
+{
+  "name": "review-pr-skill",
+  "owner": { "name": "review-pr maintainers" },
+  "description": "The review-pr skill for Claude Code",
+  "plugins": [
+    {
+      "name": "review-pr",
+      "source": "./",
+      "description": "Low-noise, verified GitHub PR review"
+    }
+  ]
+}

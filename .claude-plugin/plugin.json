@@ -1,0 +1,5 @@
+{
+  "name": "review-pr",
+  "version": "1.0.0",
+  "description": "Low-noise, verified GitHub PR review: risk tier, specialist lenses with a depth floor, 3 adversarial verifiers per blocker, short drafted comments posted only on your yes."
+}
