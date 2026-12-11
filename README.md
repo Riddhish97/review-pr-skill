@@ -32,7 +32,8 @@ re-checks earlier findings, and replies "fixed in <sha>" on the ones that were f
 State lives in `~/.cache/review-pr/<owner>-<repo>-<n>/`. Set `REVIEW_PR_STATE` to move it.
 The PR is checked out in a detached git worktree there, never in your working tree. If you run
 the skill from inside a clone of the PR's repo, that clone is used; otherwise a partial clone is
-cached. Remove the worktree with `git worktree remove` when you're done with the PR.
+cached. Reusing your clone adds a `refs/review-pr/<n>` ref and a worktree entry to it, but never
+touches your checkout; set `REVIEW_PR_USE_CWD=0` to always use the cache instead. Remove the worktree with `git worktree remove` when you're done with the PR.
 
 ## How it reviews
 1. **Risk tier** (low / medium / high) from paths, patterns and size. Migrations, auth, billing,

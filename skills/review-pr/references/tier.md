@@ -26,10 +26,13 @@ At most 10 source lines, no high reason, and no lens below routed except `securi
 ## Medium
 Everything else: ordinary product or service logic.
 
-After the rules, ask: "does anything in this specific change still need a human?" If yes, raise the
-tier one level and say why.
+After the rules, ask: "does anything in this specific change still need a human?" Raise the tier one
+level, and say why, when the change alters default behaviour every user or caller sees (a library's
+documented env var, default or output), touches money, data or permissions indirectly, or is hard to
+roll back (stored data, published packages, emails sent).
 
 ## Lenses (`general` always runs on top of these)
+Match the patterns below on source lines only (not tests, docs or lockfiles), except for `tests`.
 | Lens | Runs when |
 |---|---|
 | `tests` | medium+ and the PR changes behaviour, or touches test files |

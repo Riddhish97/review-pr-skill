@@ -38,10 +38,11 @@ query($owner:String!, $repo:String!, $pr:Int!, $endCursor:String) {
   | jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved==false)]'
 }
 
-# A local clone whose origin is this repo: the current directory, else a cached partial clone.
+# A local clone whose origin is this repo: the current directory (adds a ref and a worktree to it, never
+# touches its checkout; REVIEW_PR_USE_CWD=0 turns this off), else a cached partial clone.
 find_clone() {
   local top
-  if top=$(git rev-parse --show-toplevel 2>/dev/null) \
+  if [[ "${REVIEW_PR_USE_CWD:-1}" != 0 ]] && top=$(git rev-parse --show-toplevel 2>/dev/null) \
      && git -C "$top" remote get-url origin 2>/dev/null | grep -qi "github.com[:/]$OWNER/$REPO\(\.git\)\{0,1\}$"; then
     echo "$top"; return
   fi
@@ -55,7 +56,7 @@ FILES=$(gh api --paginate "$API/files?per_page=100" --jq '.[] | {path:.filename,
 gh api "$API" | jq --arg o "$OWNER" --arg r "$REPO" --argjson files "$FILES" '{
     number, title, body, url:.html_url, author:.user.login,
     state:(if .merged_at then "MERGED" else (.state|ascii_upcase) end), isDraft:.draft,
-    baseRefName:.base.ref, headRefName:.head.ref, headRefOid:.head.sha,
+    baseRefName:.base.ref, baseSha:.base.sha, headRefName:.head.ref, headRefOid:.head.sha,
     additions, deletions, files:$files, owner:$o, repo:$r}' > "$DIR/meta.json"
 gh api -H "Accept: application/vnd.github.v3.diff" "$API" > "$DIR/diff.patch"
 HEAD_WANT=$(jq -r .headRefOid "$DIR/meta.json")
@@ -81,7 +82,15 @@ fi
 HEAD_SHA=$(git -C "$DIR/wt" rev-parse HEAD)
 [[ "$HEAD_SHA" == "$HEAD_WANT" ]] || die "worktree at $HEAD_SHA but PR head is $HEAD_WANT (pushed mid-run? re-run)"
 
-echo "pr: $OWNER/$REPO#$PR  head: ${HEAD_SHA:0:9}  base: $BASE  files: $(jq '.files|length' "$DIR/meta.json")" \
+# Fixed point for blame and base diffs: origin/<base> keeps moving, and after a merge it contains the PR.
+BASE_SHA=$(jq -r .baseSha "$DIR/meta.json")
+git -C "$CLONE" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git -C "$CLONE" fetch -q origin "$BASE_SHA" 2>/dev/null || true
+MERGE_BASE=$(git -C "$CLONE" merge-base "$REF" "$BASE_SHA" 2>/dev/null || git -C "$CLONE" merge-base "$REF" "origin/$BASE")
+echo "$MERGE_BASE" > "$DIR/base.txt"
+STATE=$(jq -r .state "$DIR/meta.json")
+[[ "$STATE" == "OPEN" ]] || echo "collect-pr: note: this PR is $STATE" >&2
+
+echo "pr: $OWNER/$REPO#$PR ($STATE)  head: ${HEAD_SHA:0:9}  base: $BASE @ ${MERGE_BASE:0:9}  files: $(jq '.files|length' "$DIR/meta.json")" \
   " diff lines: $(wc -l < "$DIR/diff.patch" | tr -d ' ')  open threads: $(jq length "$DIR/threads.json")" \
   " prior rounds: $(jq '.rounds|length' "$DIR/findings.json")  clone: $CLONE"
 echo "$DIR"

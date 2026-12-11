@@ -16,10 +16,10 @@ repos; the noise was mostly questions the PR body already answered and duplicate
   a finding. Check new code against the repo's lint config (e.g. an async function passed where a
   void callback is expected). Read `checks.txt` and say which failing job this PR causes.
 - If you stopped after reading only the diff, you haven't reviewed it. Expect 20+ tool calls on a
-  100+ line PR.
+  100+ line PR. Your `coverage` list must show every step above.
 
 ## Beyond the diff (all lenses)
-- **Commit history:** read `git -C <worktree> log --format='%h %s%n%b' origin/<base>..HEAD` first. A
+- **Commit history:** read `git -C <worktree> log --format='%h %s%n%b' <base>..HEAD` first. A
   "regression" one commit made on purpose is not a finding.
 - **Related PRs:** if the body links or stacks on another PR, read its diff
   (`gh api repos/<o>/<r>/pulls/<n>/files`) before judging behaviour that spans both, and say if a

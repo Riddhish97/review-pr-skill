@@ -9,9 +9,9 @@
 | Bucket | Rule |
 |---|---|
 | 🔴 Must fix | Confirmed, introduced by the PR, `evidence_kind: code`, impact breaks-behavior / data-loss / security / rollback-blocker. Also CI failing because of this PR. An `inferred` one (rests on code nobody read) is ❓ instead. |
-| 🟠 Should fix | Introduced by the PR, lower impact (perf, wrong behaviour on a rare path). |
+| 🟠 Should fix | Introduced by the PR, lower impact: `perf`, or `minor` that is still wrong behaviour (a rare path, an edge input). |
 | ❓ Ask | The code can't settle it. A real, answerable question, not a disguised accusation. |
-| 🟢 Optional | Cheap, low-risk improvement. |
+| 🟢 Optional | `minor` that is an improvement, not wrong behaviour; cheap and low risk. |
 | 📦 Follow-up | Real but pre-existing, or needs a refactor beyond this PR's intent. Pre-existing issues the PR makes newly reachable are bucketed as if introduced. |
 | ⚪ Skip | Refuted, duplicate, style-only, caught by lint/CI, or already raised. Never posted. |
 

@@ -30,7 +30,9 @@ DIR=$(bash "${CLAUDE_SKILL_DIR}/scripts/collect-pr.sh" "<PR URL>" | tail -1)
 It needs `gh` (logged in), `git` and `jq`. It writes into `$DIR`: `meta.json` (title, body, base, head
 SHA, files), `diff.patch`, `hunks.txt` (lines that can take an inline comment), `checks.txt` (CI),
 `threads.json` (unresolved review threads), `findings.json` (memory of earlier rounds), `me.txt`
-(the gh login), and `wt/` (a detached worktree at the PR head). If it fails, report the error and stop.
+(the gh login), `base.txt` (the merge-base SHA: use it, never `origin/<base>`, for diffs, log and
+blame), and `wt/` (a detached worktree at the PR head). If it fails, report the error and stop.
+If `meta.json .state` isn't `OPEN`, say so up front; review it if the user still wants, but propose no event.
 
 **Round.** N = `findings.json .rounds | length + 1`. Round 1 (or `--full`) reviews `diff.patch`.
 From round 2 on, review only `git -C $DIR/wt diff <last round sha>..HEAD`, saved as `$DIR/round-diff.patch`,
@@ -42,8 +44,9 @@ Apply `${CLAUDE_SKILL_DIR}/references/tier.md` to the diff. Write `$DIR/tier.jso
 Anything you can't read or judge is **high** (fail closed).
 
 ## Step 3. Find
-Gather `guidance`: `CLAUDE.md`, `AGENTS.md`, `REVIEW.md` at the repo root and along the changed paths,
-read from the **base** branch (`git -C $DIR/wt show origin/<base>:<path>`), never from the PR head.
+Gather `guidance`: `CLAUDE.md`, `AGENTS.md`, `REVIEW.md` in the repo root and in every directory that
+is an ancestor of a changed file, read at the base (`git -C $DIR/wt show $(cat $DIR/base.txt):<path>`),
+never from the PR head. Missing files are fine.
 
 In ONE message, launch the finders in parallel with the Agent tool, `subagent_type: general-purpose`:
 - always the **general** lens: `model: opus` (low tier: `sonnet`)
@@ -53,12 +56,14 @@ Each prompt is `${CLAUDE_SKILL_DIR}/references/finder.md` filled in (paste the l
 of `lenses.md` into it, not paths). Keep `already_raised` complete: earlier findings, and open bot
 threads (CodeRabbit, Devin, Copilot, other review bots) from `threads.json`.
 
-**Early-stop rule.** A finder that returns `[]` after fewer than 10 tool calls on a medium or high PR with
-50+ changed lines skipped the depth floor: re-run it once, adding "Your last pass stopped early. Do
-every Depth floor step."
+**Depth check.** Each finder returns `{coverage, findings}`. On a medium or high PR, if `coverage` is
+missing a changed source file, has no callers or no tests read, or skips the CI-break grep, launch a new
+agent for that lens once, adding "Your last pass skipped: <the gaps>. Do every Depth floor step."
+Take the second answer as final.
 
 ## Step 4. Dedupe
-Save all finder output as `$DIR/candidates.json`, ids F1..Fn. If there are 4+ candidates, one
+Save every finder's `findings` items, each with an added `"id"`, as one array in
+`$DIR/candidates.json` (ids F1..Fn). If there are 4+ candidates, one
 `general-purpose` agent, `model: sonnet`, groups those with the same mechanism (same root cause and same
 fix, even on different lines or lenses; a missing test is its own finding). When unsure, don't group.
 Keep the clearest item of each group, with the stricter `blocking` and the union of `other_instances`.
@@ -74,14 +79,16 @@ Non-blocking candidates on low/medium tier skip verification and go straight to 
 Tally and bucket per `${CLAUDE_SKILL_DIR}/references/verdict.md`.
 
 ## Step 6. CI
-For each failing job in `checks.txt`, read the tail of its log (`gh run view <run id> --repo <o/r>
---log-failed | tail -80`) and classify it: caused by this PR (🔴), flaky/infra, or failing on base too.
+For each failing job in `checks.txt` (columns: name, conclusion, URL), read the tail of its log:
+the URL is `.../actions/runs/<run id>/job/<job id>`, so `gh run view --job <job id> --repo <o/r>
+--log-failed | tail -80` (checks from other CI apps: open the URL's details instead). Classify each: caused by this PR (🔴), flaky/infra, or failing on base too.
 Pending checks: say so, don't wait.
 
 ## Step 7. Draft and ask
 Build the review per `${CLAUDE_SKILL_DIR}/references/verdict.md`: proposed event, body, at most 3 inline comments.
-Before showing it, re-fetch the head SHA (`gh api repos/<o>/<r>/pulls/<n> --jq .head.sha`) and the
-threads: if the head moved, go back to Step 1; if a thread already covers a comment, drop it.
+Before showing it, re-run the collect script (it is idempotent and refreshes `meta.json` and
+`threads.json`): if the head moved, go back to Step 2 for the new commits; if a new thread or review
+already covers a comment, drop that comment.
 
 Print, in this order and nothing else:
 1. One line: `<owner/repo>#<n> · tier <tier> (<top reason>) · proposed <EVENT>`
