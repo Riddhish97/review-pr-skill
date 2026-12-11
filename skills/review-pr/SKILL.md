@@ -35,7 +35,8 @@ blame), and `wt/` (a detached worktree at the PR head). If it fails, report the 
 If `meta.json .state` isn't `OPEN`, say so up front; review it if the user still wants, but propose no event.
 
 **Round.** N = `findings.json .rounds | length + 1`. Round 1 (or `--full`) reviews `diff.patch`.
-From round 2 on, review only `git -C $DIR/wt diff <last round sha>..HEAD`, saved as `$DIR/round-diff.patch`,
+From round 2 on, review only `git -C $DIR/wt diff <last round sha>..HEAD`, saved as `$DIR/round-diff.patch`
+(if that SHA is gone because the branch was rebased or force-pushed, review the full `diff.patch`),
 and re-check every open finding from `findings.json` and every unresolved thread in `threads.json`
 whose first comment is by `me.txt` against the new head.
 
@@ -87,20 +88,23 @@ Pending checks: say so, don't wait.
 ## Step 7. Draft and ask
 Build the review per `${CLAUDE_SKILL_DIR}/references/verdict.md`: proposed event, body, at most 3 inline comments.
 Before showing it, re-run the collect script (it is idempotent and refreshes `meta.json` and
-`threads.json`): if the head moved, go back to Step 2 for the new commits; if a new thread or review
-already covers a comment, drop that comment.
+`threads.json`): if the head moved, re-run Steps 2–6 on the full diff at the new head; if a new thread
+or review already covers a comment, drop that comment.
 
 Print, in this order and nothing else:
 1. One line: `<owner/repo>#<n> · tier <tier> (<top reason>) · proposed <EVENT>`
 2. The draft exactly as it would be posted: body, then each inline comment as `path:line` + text.
 3. Dropped findings, one line each with votes and the refuting reason.
-4. One question: post as is / edit / don't post.
+4. One question: post as is / edit / don't post. With `--post` and a proposed COMMENT, skip the
+   question and post; any other event still asks.
 
-## Step 8. Post and record (only on yes)
-Write `$DIR/review.json` and post it (commands in `verdict.md`), pinned to the reviewed SHA.
-Append to `$DIR/findings.json`: `rounds += {round: N, sha, date}`, and every kept finding as
-`{id, round, path, line, title, bucket, status: "posted"|"drafted"}`. On a re-review, reply
-`fixed in <short sha>` on your own threads that are now fixed.
+## Step 8. Record, then post (posting only on yes)
+Always append to `$DIR/findings.json`: `rounds += {round: N, sha, date}`, and every kept finding as
+`{id, round, path, line, title, bucket, status: "posted"|"drafted"}`, so the next run is an
+incremental round even when nothing was posted.
+On yes: write `$DIR/review.json` and post it (commands in `verdict.md`), pinned to the reviewed SHA,
+then mark those findings `posted`. On a re-review, reply `fixed in <short sha>` on your own threads
+that are now fixed.
 
 Finish by telling the user the review URL, and that `$DIR/wt` is a git worktree they can remove with
 `git worktree remove` when done with the PR.

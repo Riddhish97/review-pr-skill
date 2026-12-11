@@ -47,7 +47,7 @@ Drop it when:
 - Every finding needs `file:line` evidence and a concrete trigger. Use `git blame` for `introduced_by_pr`.
 - `blocking: true` only when the impact is breaks-behavior, data-loss, security or rollback-blocker
   AND the PR introduces it (or makes a pre-existing issue newly reachable).
-- At most 6 findings, most damaging first. `[]` is a good answer.
+- At most 6 findings, most damaging first. No findings is a good answer when your coverage shows the floor was done.
 
 ## general (always runs)
 Logic, error handling, contracts, and whether the change does what the intent says. Hunt for: wrong or

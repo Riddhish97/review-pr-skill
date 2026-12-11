@@ -69,7 +69,12 @@ gh api user --jq .login > "$DIR/me.txt"
 hunks_from_diff "$DIR/diff.patch" > "$DIR/hunks.txt"
 [[ -f "$DIR/findings.json" ]] || echo '{"rounds":[],"findings":[]}' > "$DIR/findings.json"
 
-CLONE=$(find_clone)
+# A worktree from an earlier round stays bound to the clone that made it, so fetch into that clone.
+if [[ -e "$DIR/wt/.git" ]]; then
+  CLONE=$(cd "$DIR/wt" && cd "$(git rev-parse --git-common-dir)/.." && pwd)
+else
+  CLONE=$(find_clone)
+fi
 REF="refs/review-pr/$PR"
 git -C "$CLONE" fetch -q origin "+pull/$PR/head:$REF"
 git -C "$CLONE" fetch -q origin "$BASE" || echo "collect-pr: could not fetch base $BASE" >&2
