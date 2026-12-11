@@ -1,6 +1,6 @@
 {
   "name": "review-pr-skill",
-  "owner": { "name": "review-pr maintainers" },
+  "owner": { "name": "Riddhish97" },
   "description": "The review-pr skill for Claude Code",
   "plugins": [
     {

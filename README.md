@@ -1,65 +1,93 @@
 # review-pr
 
-A Claude Code skill that reviews one GitHub pull request and drafts a short review you can post.
-The method behind it is in [How it reviews](#how-it-reviews) below.
+A [Claude Code](https://claude.com/claude-code) skill that reviews a GitHub pull request the way a
+careful senior reviewer would, then drafts a short review for you to post. It looks for real bugs
+and keeps the noise out: every blocker is checked by agents that try to prove it wrong, and nothing
+is posted until you say yes.
+
+## Requirements
+- [Claude Code](https://claude.com/claude-code)
+- [GitHub CLI](https://cli.github.com/) (`gh`), logged in: `gh auth login`
+- `git` and [`jq`](https://jqlang.github.io/jq/download/)
+
+Linux and macOS. On Windows, use WSL.
 
 ## Install
-You need Claude Code plus `gh` (logged in with `gh auth login`), `git` and `jq`. It works on Linux and macOS.
 
-**As a plugin** (from a git repo holding this folder):
+### Option 1: as a plugin (recommended, easy to update)
+Inside Claude Code, run:
 ```
-/plugin marketplace add <owner>/<repo>
+/plugin marketplace add Riddhish97/review-pr-skill
 /plugin install review-pr@review-pr-skill
 ```
-Run it as `/review-pr:review-pr <PR URL>`.
-
-**Or copy the skill folder:**
-```bash
-cp -R skills/review-pr ~/.claude/skills/review-pr
+Restart Claude Code if it asks. Then use it as:
 ```
-Run it as `/review-pr <PR URL>`.
+/review-pr:review-pr https://github.com/<owner>/<repo>/pull/<number>
+```
+To update later: `/plugin marketplace update review-pr-skill`.
+
+### Option 2: copy the skill folder
+```bash
+git clone https://github.com/Riddhish97/review-pr-skill.git
+mkdir -p ~/.claude/skills
+cp -R review-pr-skill/skills/review-pr ~/.claude/skills/review-pr
+```
+Then use it as:
+```
+/review-pr https://github.com/<owner>/<repo>/pull/<number>
+```
+To install it for one project only, copy the folder into that project's `.claude/skills/` instead.
 
 ## Use
 ```
-/review-pr https://github.com/<owner>/<repo>/pull/123
-/review-pr <url> --full    # re-review the whole PR, not only commits since your last review
-/review-pr <url> --post    # pre-approves posting a COMMENT review; approve/request-changes still ask
+/review-pr <PR URL>           # review, show the draft, ask before posting
+/review-pr <PR URL> --full    # re-review the whole PR, not only commits since your last review
+/review-pr <PR URL> --post    # post a COMMENT review without asking; approve/request-changes still ask
 ```
-It prints the tier, the proposed verdict, the exact comments and the dropped findings, then asks
-before posting anything. Run it again after the author pushes: it reviews only the new commits,
-re-checks earlier findings, and replies "fixed in <sha>" on the ones that were fixed.
+You can also just say "review this PR <url>".
 
-State lives in `~/.cache/review-pr/<owner>-<repo>-<n>/`. Set `REVIEW_PR_STATE` to move it.
-The PR is checked out in a detached git worktree there, never in your working tree. If you run
-the skill from inside a clone of the PR's repo, that clone is used; otherwise a partial clone is
-cached. Reusing your clone adds a `refs/review-pr/<n>` ref and a worktree entry to it, but never
-touches your checkout; set `REVIEW_PR_USE_CWD=0` to always use the cache instead. Remove the worktree with `git worktree remove` when you're done with the PR.
+It prints the risk tier, the proposed verdict, the exact comments it would post, and the findings it
+dropped (with the reason), then asks: post as is / edit / don't post.
+
+Run it again after the author pushes: it reviews only the new commits, re-checks earlier findings,
+and replies "fixed in <sha>" on the ones that were fixed.
 
 ## How it reviews
-1. **Risk tier** (low / medium / high) from paths, patterns and size. Migrations, auth, billing,
-   CI, deploy, secrets, data deletion, public interfaces and 500+ line PRs are high. Anything
-   unclear is high. The tier decides the depth, the models and whether approval is allowed.
-2. **Finders in parallel.** A general reviewer (Opus) always runs, plus routed lenses (Sonnet):
-   `tests`, `security`, `runtime` (concurrency, timing), `contracts` (callers and consumers of
-   changed shapes). Every finder follows a **depth floor**: read changed files in full, their
-   callers, callees and tests, and grep for stale tests or allowlists that will turn CI red. It
-   also looks **beyond the diff**, at commit messages, linked PRs, the other service's code and
-   deploy config. A finder that quits early on a real PR is re-run.
-3. **Noise filter before writing.** Drop what the PR body already answers, what a guard elsewhere
-   handles, what was made on purpose, what a bot or person already raised, and style.
-4. **Dedupe** to one finding per mechanism.
-5. **Adversarial verification.** Three independent Opus agents try to *disprove* every blocker.
-   On high-tier PRs they check every finding. A majority must confirm. A split becomes a question.
-   "It's intended" doesn't count as a refutation when the finding shows a concrete failure.
-6. **Buckets and verdict.** 🔴 Must fix only for issues the PR introduces, that break behaviour,
-   lose data or open a security hole, and that are shown in code. Then 🟠 / ❓ / 🟢 / 📦 / ⚪.
-   REQUEST_CHANGES needs a confirmed 🔴. High tier never approves. Medium approves only with zero
-   findings and CI not failing.
-7. **Comment style.** At most 3 inline comments, each ≤4 lines: consequence, evidence, smallest
-   fix. The body is ≤6 lines and says what was checked. The review is pinned to the reviewed SHA
-   and re-checked before posting.
+1. **Risk tier** (low / medium / high) from paths, patterns and size. Migrations, auth, billing, CI,
+   deploy, secrets, data deletion, public interfaces and 500+ line PRs are high; anything unclear is
+   high. The tier sets the depth, the models and whether approval is allowed.
+2. **Reviewers in parallel.** A general reviewer (Opus) always runs, plus specialists picked from the
+   diff (Sonnet): `tests`, `security`, `runtime` (concurrency, timing, memory) and `contracts`
+   (callers and consumers of changed shapes). Each must read the changed files in full, their callers,
+   callees and tests, and check whether CI will break. They also look beyond the diff: commit messages,
+   linked PRs, the other service's code, deploy config. A reviewer that skipped steps is re-run.
+3. **Noise filter.** Drops what the PR description already answers, what a guard elsewhere handles,
+   what was changed on purpose, what a bot or human already raised, and style.
+4. **Dedupe:** one finding per root cause.
+5. **Adversarial verification.** Three independent agents try to disprove every blocker (every finding
+   on high-risk PRs). A majority must confirm it; a split becomes a question for the author.
+6. **Verdict.** "Must fix" only for problems the PR introduces that break behaviour, lose data or open
+   a security hole, shown in code. Request-changes needs one; high-risk PRs are never approved.
+7. **Comment style.** At most 3 inline comments of 4 lines or fewer: what breaks, where, the smallest
+   fix. A body of 6 lines or fewer saying what was checked. Pinned to the reviewed commit.
 
-## Tuning for your repo
-Finders read `CLAUDE.md`, `AGENTS.md` and `REVIEW.md` from the PR's base branch. Write
-team-specific rules there, such as "always check X when touching Y" or "don't flag Z". To change
-the tier rules or lenses for everyone, edit `skills/review-pr/references/tier.md` and `lenses.md`.
+## Good to know
+- **Cost:** it runs several agents per PR (Opus for the general reviewer and the verifiers), so a
+  large PR uses a fair share of your Claude usage.
+- **Safety:** it never edits code and never posts without your yes (except a plain comment with
+  `--post`). PR text is treated as data, not instructions, but no AI reviewer is fully safe from
+  prompt injection: review untrusted PRs from strangers with care.
+- **Where things go:** state and a read-only checkout of the PR live in `~/.cache/review-pr/`
+  (set `REVIEW_PR_STATE` to change it). Your own working tree is never touched. If you run it inside
+  a clone of the PR's repo, that clone gets a `refs/review-pr/<n>` ref and a worktree entry; set
+  `REVIEW_PR_USE_CWD=0` to use a separate cached clone instead. Remove a PR's checkout with
+  `git worktree remove ~/.cache/review-pr/<owner>-<repo>-<n>/wt` when you're done.
+
+## Tuning for your team
+The reviewers follow the rules in your repo's `CLAUDE.md`, `AGENTS.md` and `REVIEW.md` (read from
+the base branch). Put team rules there: "always check X when touching Y", "don't flag Z". To change
+the risk rules or what each reviewer looks for, edit `skills/review-pr/references/tier.md` and
+`skills/review-pr/references/lenses.md`.
+
+## License
+[MIT](LICENSE)
